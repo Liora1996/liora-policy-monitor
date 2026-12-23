@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小資理財Liora｜多保司投資型保單借款維持率與匯率監控系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
+    body { font-family: 'Noto Sans TC', sans-serif; }
+    .tab-active { background: #1e40af; color: #fff; }
+    @media print {
+      body * { visibility: hidden; }
+      #pdfPrintArea, #pdfPrintArea * { visibility: visible; }
+      #pdfPrintArea {
+        position: absolute; left: 0; top: 0; width: 100%;
+        padding: 20px; background: #fff !important; color: #111827 !important;
+        box-shadow: none !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+  <!-- 頂部固定導覽列 -->
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
+    <div class="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white">L</div>
+        <div>
+          <h1 class="text-base md:text-lg font-bold text-white leading-tight">小資理財Liora｜保單維持率監控系統</h1>
+          <p class="text-xs text-slate-400">多保司架構・USD 匯率追蹤・A4 走勢圖表 PDF 報告</p>
+        </div>
+      </div>
+
+      <!-- 頁面切換頁籤 -->
+      <nav class="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <button id="navOverview" onclick="switchPage('overview')" class="px-4 py-1.5 rounded-lg text-sm font-semibold tab-active transition">總覽</button>
+        <button id="navKgi" onclick="switchPage('kgi')" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-300 hover:bg-slate-800 transition">凱基人壽</button>
+        <button id="navAdd" onclick="switchPage('add')" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-400 hover:bg-slate-800 transition">＋ 新增保司</button>
+      </nav>
+
+      <!-- 全域工具鈕 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button onclick="openModal('apiModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700">API 金鑰設定</button>
+        <button onclick="openModal('firebaseModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700">雲端 / 上架設定</button>
+        <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs font-medium">匯出 JSON 備份</button>
+        <label class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-xs font-medium cursor-pointer">
+          匯入備份檔<input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 py-6 space-y-6">
+
+    <!-- ==================== 頁面 1：總覽 ==================== -->
+    <section id="pageOverview" class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xl font-bold text-white">總覽儀表板</h2>
+          <p class="text-sm text-slate-400">資料儲存模式：本機瀏覽器（無內建個資）｜即時美元參考匯率：<span id="overviewUsdRate" class="text-emerald-400 font-semibold">33.06000</span></p>
+        </div>
+        <button onclick="switchPage('kgi')" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">進入凱基人壽專屬頁 →</button>
+      </div>
+
+      <!-- KPI 卡片 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="overviewKpis"></div>
+
+      <!-- 六級警示分布 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <h3 class="text-sm font-bold text-slate-200 mb-3">全平台借款維持率六級警示分布</h3>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" id="overviewAlerts"></div>
+      </div>
+
+      <!-- 各保險公司卡片 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-slate-900 border border-blue-800/60 rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600/20 text-blue-300 border border-blue-500/40">已啟用</span>
+              <span class="text-xs text-slate-400">規則：上限 60% / 通知 70% / 催告 85%</span>
+            </div>
+            <h3 class="text-lg font-bold text-white">凱基人壽《一生傳富》</h3>
+            <p class="text-sm text-slate-400 mt-1" id="kgiSummaryText"></p>
+          </div>
+          <button onclick="switchPage('kgi')" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">前往凱基人壽工作區</button>
+        </div>
+
+        <div class="bg-slate-900/60 border border-dashed border-slate-700 rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-400">待擴充</span>
+            <h3 class="text-lg font-bold text-slate-300 mt-2">其他保險公司專屬工作區</h3>
+            <p class="text-sm text-slate-500 mt-1">預留安聯、國泰、富邦等投資型保單獨立頁面、條款維持率規則與專屬 AI 截圖辨識模板。</p>
+          </div>
+          <button onclick="switchPage('add')" class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-300">查看擴充說明</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 頁面 2：凱基人壽 ==================== -->
+    <section id="pageKgi" class="hidden space-y-5">
+      <!-- 匯率與操作列 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="text-sm font-bold text-blue-400">凱基人壽《一生傳富變額年金保險》</span>
+          <div class="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+            <span class="text-xs text-slate-400">即時 USD/TWD：</span>
+            <input id="usdRateInput" type="number" step="0.01" value="33.06" onchange="updateUsdRate(this.value)" class="w-20 bg-transparent text-emerald-400 font-bold text-sm focus:outline-none" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="searchInput" type="text" placeholder="搜尋客戶姓名或保單號碼..." oninput="renderKgiTable()" class="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:outline-none focus:border-blue-500" />
+          <button onclick="openModal('ocrModal')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold">AI 截圖更新 / 新增</button>
+          <button onclick="openEditModal(null)" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold">＋ 手動新增保單</button>
+          <button onclick="clearAllData()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 border border-slate-700 text-xs font-medium text-slate-300">清空本機資料</button>
+        </div>
+      </div>
+
+      <!-- 資料表格 -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs md:text-sm whitespace-nowrap">
+            <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-3">警示分級</th>
+                <th class="py-3 px-3">客戶</th>
+                <th class="py-3 px-3 text-right">目前借款本息佔比</th>
+                <th class="py-3 px-3">保單號碼</th>
+                <th class="py-3 px-3">起保日 / 評價投入日</th>
+                <th class="py-3 px-3 text-right">投入金額</th>
+                <th class="py-3 px-3 text-right">已借款本金</th>
+                <th class="py-3 px-3 text-right">目前借款利息</th>
+                <th class="py-3 px-3 text-right">累計收益分配/提減</th>
+                <th class="py-3 px-3 text-right">現在保單帳戶價值</th>
+                <th class="py-3 px-3 text-center">USD 匯率追蹤</th>
+                <th class="py-3 px-3 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="kgiTableBody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 頁面 3：新增保司 ==================== -->
+    <section id="pageAdd" class="hidden">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-2xl mx-auto space-y-4">
+        <h2 class="text-xl font-bold text-white">擴充其他保險公司專屬工作區</h2>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          本系統採用「核心共通層 ＋ 保司規則外掛層」架構。未來當您準備納入其他保險公司（如安聯、國泰、富邦等）時，只需提供：
+        </p>
+        <ul class="list-disc pl-5 text-sm text-slate-400 space-y-1">
+          <li>該保險公司與保單商品名稱。</li>
+          <li>該商品的借款成數上限、預警通知線與催告補錢線規定。</li>
+          <li>1～2 張該公司保單查詢畫面截圖，以便設定專屬 AI 視覺辨識欄位映射。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 深度試算 / PDF 報告 Modal ==================== -->
+  <div id="pdfModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-center justify-between no-print">
+        <h3 class="text-lg font-bold text-white">深度試算與 A4 走勢圖表 PDF 報告書</h3>
+        <div class="flex gap-2">
+          <button onclick="window.print()" class="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-sm font-semibold">立即列印 / 另存為 PDF 檔</button>
+          <button onclick="closeModal('pdfModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">關閉</button>
+        </div>
+      </div>
+
+      <!-- A4 列印區域 -->
+      <div id="pdfPrintArea" class="bg-white text-slate-900 rounded-xl p-6 space-y-5 shadow-lg">
+        <div class="flex justify-between items-start border-b-2 border-blue-800 pb-3">
+          <div>
+            <h2 class="text-xl font-bold text-blue-900">投資型保單借款維持率與資產健檢報告書</h2>
+            <p class="text-xs text-slate-500 mt-1">凱基人壽《一生傳富變額年金保險》｜報告產出日期：<span id="pdfDate"></span></p>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-bold text-blue-900">小資理財Liora</div>
+            <div class="text-xs text-slate-500">專屬財務健檢報告</div>
+          </div>
+        </div>
+
+        <div id="pdfClientSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm"></div>
+        <div id="pdfThresholds" class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1"></div>
+
+        <!-- SVG 走勢折線圖 -->
+        <div class="border border-slate-200 rounded-lg p-4">
+          <h4 class="text-sm font-bold text-slate-800 mb-2">歷次更新借款本息佔比（維持率）走勢圖</h4>
+          <div id="pdfChartBox" class="w-full"></div>
+        </div>
+
+        <!-- 市場分析欄（可自由微調） -->
+        <div class="border border-slate-200 rounded-lg p-4 space-y-2">
+          <div class="flex justify-between items-center">
+            <h4 class="text-sm font-bold text-slate-800">近期總經市場動態與配置建議</h4>
+            <button onclick="resetMarketText()" class="no-print text-xs text-blue-600 hover:underline">重置預設市場觀點</button>
+          </div>
+          <textarea id="pdfMarketText" rows="4" class="w-full text-xs leading-relaxed text-slate-700 border border-slate-200 rounded p-2 focus:outline-none"></textarea>
+        </div>
+
+        <!-- 法定風險警語 -->
+        <div class="bg-slate-100 border-l-4 border-amber-500 p-3 text-[11px] text-slate-600 leading-relaxed space-y-1">
+          <div class="font-bold text-slate-800">【重要風險警語】</div>
+          <p>1. 投資一定有風險，基金投資有賺有賠，申購前應詳閱公開說明書。</p>
+          <p>2. 本商品連結標的之過往績效不保證未來收益，業務員不負盈虧之責，投保前請詳閱商品說明書。</p>
+          <p>3. 匯率與避險風險：外幣計價標的兌換回新臺幣時須自負匯兌風險；即使帳戶設有匯率避險機制，也不代表完全沒有匯率波動風險。</p>
+        </div>
+
+        <div class="text-right text-xs text-slate-500 pt-2 border-t border-slate-200">
+          顧問署名：<span class="font-bold text-slate-800">小資理財Liora</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 新增/編輯保單 Modal ==================== -->
+  <div id="editModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 id="editModalTitle" class="text-lg font-bold">新增 / 編輯保單</h3>
+        <button onclick="closeModal('editModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <input id="fId" type="hidden" />
+        <label class="space-y-1"><span class="text-xs text-slate-400">客戶姓名</span><input id="fName" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">保單號碼</span><input id="fPolicy" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">起保日</span><input id="fStartDate" placeholder="2026/01/02" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">評價投入日</span><input id="fInvestDate" placeholder="2026/01/23" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">投入金額</span><input id="fInvested" type="number" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">已借款本金</span><input id="fLoanPrincipal" type="number" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">目前借款利息</span><input id="fLoanInterest" type="number" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">累計收益分配/提減</span><input id="fDividend" type="number" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">現在保單帳戶價值</span><input id="fValue" type="number" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1"><span class="text-xs text-slate-400">USD 入場參考匯率</span><input id="fUsdEntry" type="number" step="0.00001" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+        <label class="space-y-1 col-span-2"><span class="text-xs text-slate-400">資訊日期</span><input id="fInfoDate" placeholder="2026/12/23" class="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700" /></label>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('editModal')" class="px-4 py-1.5 rounded-lg bg-slate-800 text-sm">取消</button>
+        <button onclick="savePolicy()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">儲存並更新歷史紀錄</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== API 金鑰 Modal ==================== -->
+  <div id="apiModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3">
+      <h3 class="text-lg font-bold">設定 Gemini API Key</h3>
+      <p class="text-xs text-slate-400">金鑰僅儲存在您本機瀏覽器的 localStorage 中，不會上傳至任何第三方伺服器。</p>
+      <input id="apiKeyInput" type="password" placeholder="貼上 AIzaSy... 開頭的金鑰" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('apiModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sm">取消</button>
+        <button onclick="saveApiKey()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">儲存金鑰</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== AI 截圖上傳 Modal ==================== -->
+  <div id="ocrModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="text-lg font-bold">AI 截圖更新（凱基人壽專用）</h3>
+        <button onclick="closeModal('ocrModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">上傳凱基「保單彙整」或「首期下單」截圖，若已設定 Gemini API Key 可自動辨識並帶入欄位校對。</p>
+      <input type="file" accept="image/*" id="ocrFileInput" class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white hover:file:bg-indigo-500" />
+      <div id="ocrStatus" class="text-xs text-amber-300 hidden"></div>
+      <div class="flex justify-end gap-2">
+        <button onclick="runOcr()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold">開始 AI 判讀</button>
+        <button onclick="closeModal('ocrModal'); openEditModal(null);" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sm">改用手動填寫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Firebase 上架設定 Modal ==================== -->
+  <div id="firebaseModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-3">
+      <h3 class="text-lg font-bold">Firebase 雲端同步與上架設定（預留接口）</h3>
+      <p class="text-xs text-slate-400">將本檔上傳至 GitHub Pages 或 Cloudflare Pages 後，可在此貼上您的 Firebase Config JSON 作為跨裝置雲端資料庫與登入鎖預留設定。</p>
+      <textarea id="firebaseInput" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('firebaseModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sm">關閉</button>
+        <button onclick="saveFirebaseConfig()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'liora_policy_monitor_clean';
+    const API_KEY_STORAGE = 'liora_gemini_api_key';
+    const FB_KEY_STORAGE = 'liora_firebase_config';
+    const USD_KEY_STORAGE = 'liora_usd_rate';
+
+    // 公開上架乾淨版：不含任何真實客戶個資，請透過右上角「匯入備份檔」載入本機使用
+    const BASELINE_POLICIES = [];
+
+    let policies = loadPolicies();
+    let currentUsdRate = parseFloat(localStorage.getItem(USD_KEY_STORAGE)) || 33.06;
+    let activePdfPolicy = null;
+
+    function loadPolicies() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(BASELINE_POLICIES));
+    }
+
+    function savePolicies() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(policies));
+      renderAll();
+    }
+
+    function clearAllData() {
+      if (confirm('確定要清空本機瀏覽器中的所有保單紀錄嗎？（建議先匯出 JSON 備份，API Key 會保留）')) {
+        policies = [];
+        savePolicies();
+      }
+    }
+
+    function calcRatio(p) {
+      const debt = (Number(p.loanPrincipal) || 0) + (Number(p.loanInterest) || 0);
+      const val = Number(p.value) || 0;
+      return val > 0 ? (debt / val) * 100 : 0;
+    }
+
+    function getAlertTier(r) {
+      if (r < 60) return { label: '🟢 未達60%', cls: 'bg-emerald-900/60 text-emerald-300 border-emerald-700', key: 'lt60' };
+      if (r < 65) return { label: '🔵 60%-65%', cls: 'bg-sky-900/60 text-sky-300 border-sky-700', key: '60_65' };
+      if (r < 70) return { label: '🟡 65%-70%', cls: 'bg-amber-900/60 text-amber-300 border-amber-700', key: '65_70' };
+      if (r < 75) return { label: '🟠 70%-75%', cls: 'bg-orange-900/60 text-orange-300 border-orange-700', key: '70_75' };
+      if (r < 80) return { label: '🟣 75%-80%', cls: 'bg-purple-900/60 text-purple-300 border-purple-700', key: '75_80' };
+      return { label: '🔴 80%-84%+', cls: 'bg-rose-900/60 text-rose-300 border-rose-700', key: '80_plus' };
+    }
+
+    function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('zh-TW'); }
+
+    function switchPage(page) {
+      ['overview', 'kgi', 'add'].forEach(p => {
+        document.getElementById('page' + p.charAt(0).toUpperCase() + p.slice(1)).classList.toggle('hidden', p !== page);
+        const btn = document.getElementById('nav' + p.charAt(0).toUpperCase() + p.slice(1));
+        btn.classList.toggle('tab-active', p === page);
+        btn.classList.toggle('text-slate-300', p !== page);
+      });
+    }
+
+    function updateUsdRate(val) {
+      const r = parseFloat(val);
+      if (r > 0) {
+        currentUsdRate = r;
+        localStorage.setItem(USD_KEY_STORAGE, String(r));
+        renderAll();
+      }
+    }
+
+    function renderOverview() {
+      document.getElementById('overviewUsdRate').textContent = currentUsdRate.toFixed(5);
+      const totalInvested = policies.reduce((s, p) => s + (Number(p.invested) || 0), 0);
+      const totalValue = policies.reduce((s, p) => s + (Number(p.value) || 0), 0);
+      const totalDebt = policies.reduce((s, p) => s + (Number(p.loanPrincipal) || 0) + (Number(p.loanInterest) || 0), 0);
+      const totalDiv = policies.reduce((s, p) => s + (Number(p.dividend) || 0), 0);
+
+      document.getElementById('overviewKpis').innerHTML = `
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">總投入本金</div><div class="text-2xl font-bold mt-1">$${fmt(totalInvested)}</div></div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">總保單帳戶價值</div><div class="text-2xl font-bold text-blue-400 mt-1">$${fmt(totalValue)}</div></div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">總借款本息合計</div><div class="text-2xl font-bold text-amber-400 mt-1">$${fmt(totalDebt)}</div></div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">總累計收益分配現金流</div><div class="text-2xl font-bold text-emerald-400 mt-1">$${fmt(totalDiv)}</div></div>
+      `;
+
+      const counts = { lt60: 0, '60_65': 0, '65_70': 0, '70_75': 0, '75_80': 0, '80_plus': 0 };
+      policies.forEach(p => { counts[getAlertTier(calcRatio(p)).key]++; });
+      const labels = [
+        ['🟢 未達60%', 'lt60'], ['🔵 60%-65%', '60_65'], ['🟡 65%-70%', '65_70'],
+        ['🟠 70%-75%', '70_75'], ['🟣 75%-80%', '75_80'], ['🔴 80%-84%+', '80_plus']
+      ];
+      document.getElementById('overviewAlerts').innerHTML = labels.map(([lbl, k]) => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-center">
+          <div class="text-xs text-slate-400">${lbl}</div>
+          <div class="text-xl font-bold mt-1">${counts[k]} <span class="text-xs font-normal text-slate-500">筆</span></div>
+        </div>
+      `).join('');
+
+      document.getElementById('kgiSummaryText').textContent = policies.length
+        ? `目前納管 ${policies.length} 筆保單｜整體平均借款本息佔比 ${totalValue ? ((totalDebt / totalValue) * 100).toFixed(2) : '0.00'}%`
+        : '尚無本機資料，請點擊右上角「匯入備份檔」或進入工作區手動新增。';
+    }
+
+    function renderKgiTable() {
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const sorted = [...policies]
+        .filter(p => !q || p.name.toLowerCase().includes(q) || p.policyNo.toLowerCase().includes(q))
+        .sort((a, b) => calcRatio(b) - calcRatio(a));
+
+      if (!sorted.length) {
+        document.getElementById('kgiTableBody').innerHTML = `
+          <tr>
+            <td colspan="12" class="py-12 text-center text-slate-400 text-sm">
+              目前尚無保單資料。請點擊右上角 <b class="text-amber-400">「匯入備份檔」</b> 載入您的 JSON 備份，或點選 <b class="text-blue-400">「＋ 手動新增保單」</b> 開始建立紀錄。
+            </td>
+          </tr>`;
+        return;
+      }
+
+      document.getElementById('kgiTableBody').innerHTML = sorted.map(p => {
+        const r = calcRatio(p);
+        const tier = getAlertTier(r);
+        const usdDiffPct = p.usdEntry ? (((currentUsdRate - p.usdEntry) / p.usdEntry) * 100).toFixed(2) : null;
+        return `
+          <tr class="hover:bg-slate-800/50 transition">
+            <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-full text-xs border ${tier.cls}">${tier.label}</span></td>
+            <td class="py-3 px-3 font-semibold text-white">${p.name}<div class="text-[11px] font-normal text-slate-500">資訊日：${p.infoDate || '-'}</div></td>
+            <td class="py-3 px-3 text-right font-bold ${r >= 70 ? 'text-orange-400' : r >= 65 ? 'text-amber-300' : 'text-emerald-400'}">${r.toFixed(2)}%</td>
+            <td class="py-3 px-3 font-mono text-slate-300">${p.policyNo}</td>
+            <td class="py-3 px-3 text-slate-300 text-xs">${p.startDate}<div class="text-slate-500">評價：${p.investDate || '-'}</div></td>
+            <td class="py-3 px-3 text-right">$${fmt(p.invested)}</td>
+            <td class="py-3 px-3 text-right">$${fmt(p.loanPrincipal)}</td>
+            <td class="py-3 px-3 text-right text-amber-300">$${fmt(p.loanInterest)}</td>
+            <td class="py-3 px-3 text-right text-emerald-400">$${fmt(p.dividend)}</td>
+            <td class="py-3 px-3 text-right font-semibold text-blue-300">$${fmt(p.value)}</td>
+            <td class="py-3 px-3 text-center text-xs">
+              ${p.usdEntry ? `<div>入場 ${Number(p.usdEntry).toFixed(5)}</div><div class="${usdDiffPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${usdDiffPct >= 0 ? '+' : ''}${usdDiffPct}%</div>` : '<span class="text-slate-500">未登錄</span>'}
+            </td>
+            <td class="py-3 px-3 text-center">
+              <div class="flex items-center justify-center gap-1.5">
+                <button onclick="openPdfModal('${p.id}')" class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-xs font-semibold">PDF 報告</button>
+                <button onclick="openEditModal('${p.id}')" class="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs">編輯</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function openEditModal(id) {
+      const p = id ? policies.find(x => x.id === id) : null;
+      document.getElementById('editModalTitle').textContent = p ? `編輯保單｜${p.name} (${p.policyNo})` : '手動新增凱基人壽保單';
+      document.getElementById('fId').value = p ? p.id : '';
+      document.getElementById('fName').value = p ? p.name : '';
+      document.getElementById('fPolicy').value = p ? p.policyNo : '';
+      document.getElementById('fStartDate').value = p ? p.startDate : '';
+      document.getElementById('fInvestDate').value = p ? p.investDate : '';
+      document.getElementById('fInvested').value = p ? p.invested : '';
+      document.getElementById('fLoanPrincipal').value = p ? p.loanPrincipal : 0;
+      document.getElementById('fLoanInterest').value = p ? p.loanInterest : 0;
+      document.getElementById('fDividend').value = p ? p.dividend : 0;
+      document.getElementById('fValue').value = p ? p.value : '';
+      document.getElementById('fUsdEntry').value = p ? (p.usdEntry || '') : '';
+      document.getElementById('fInfoDate').value = p ? p.infoDate : new Date().toLocaleDateString('zh-TW');
+      openModal('editModal');
+    }
+
+    function savePolicy() {
+      const id = document.getElementById('fId').value || document.getElementById('fPolicy').value.trim();
+      if (!id) return alert('請輸入保單號碼');
+      const item = {
+        id,
+        name: document.getElementById('fName').value.trim(),
+        policyNo: document.getElementById('fPolicy').value.trim(),
+        startDate: document.getElementById('fStartDate').value.trim(),
+        investDate: document.getElementById('fInvestDate').value.trim(),
+        infoDate: document.getElementById('fInfoDate').value.trim() || new Date().toLocaleDateString('zh-TW'),
+        invested: Number(document.getElementById('fInvested').value) || 0,
+        loanPrincipal: Number(document.getElementById('fLoanPrincipal').value) || 0,
+        loanInterest: Number(document.getElementById('fLoanInterest').value) || 0,
+        dividend: Number(document.getElementById('fDividend').value) || 0,
+        value: Number(document.getElementById('fValue').value) || 0,
+        usdEntry: Number(document.getElementById('fUsdEntry').value) || 0
+      };
+      const idx = policies.findIndex(x => x.id === id);
+      const ratio = Number(calcRatio(item).toFixed(2));
+      const debt = item.loanPrincipal + item.loanInterest;
+      if (idx >= 0) {
+        item.history = [...(policies[idx].history || [])];
+        const hIdx = item.history.findIndex(h => h.date === item.infoDate);
+        if (hIdx >= 0) item.history[hIdx] = { date: item.infoDate, ratio, value: item.value, debt };
+        else item.history.push({ date: item.infoDate, ratio, value: item.value, debt });
+        policies[idx] = item;
+      } else {
+        item.history = [{ date: item.infoDate, ratio, value: item.value, debt }];
+        policies.push(item);
+      }
+      savePolicies();
+      closeModal('editModal');
+    }
+
+    function openPdfModal(id) {
+      const p = policies.find(x => x.id === id);
+      if (!p) return;
+      activePdfPolicy = p;
+      const debt = (Number(p.loanPrincipal) || 0) + (Number(p.loanInterest) || 0);
+      const r = calcRatio(p);
+      const t70 = debt > 0 ? debt / 0.7 : 0;
+      const t85 = debt > 0 ? debt / 0.85 : 0;
+
+      document.getElementById('pdfDate').textContent = new Date().toLocaleDateString('zh-TW');
+      document.getElementById('pdfClientSummary').innerHTML = `
+        <div class="bg-slate-50 p-2.5 rounded border"><div class="text-xs text-slate-500">客戶 / 保單號碼</div><div class="font-bold">${p.name} (${p.policyNo})</div></div>
+        <div class="bg-slate-50 p-2.5 rounded border"><div class="text-xs text-slate-500">目前借款本息佔比</div><div class="font-bold text-blue-800">${r.toFixed(2)}%</div></div>
+        <div class="bg-slate-50 p-2.5 rounded border"><div class="text-xs text-slate-500">現在保單帳戶價值</div><div class="font-bold">$${fmt(p.value)}</div></div>
+        <div class="bg-slate-50 p-2.5 rounded border"><div class="text-xs text-slate-500">累計配息 / 借款本息</div><div class="font-bold text-emerald-700">$${fmt(p.dividend)} / $${fmt(debt)}</div></div>
+      `;
+      document.getElementById('pdfThresholds').innerHTML = debt > 0
+        ? `<div>• <b>70% 書面通知線保價門檻：</b>$${fmt(t70)}（${p.value > t70 ? `緩衝空間 $${fmt(p.value - t70)}` : '已觸及通知區間'}）</div>
+           <div>• <b>85% 催告補錢線保價門檻（5日內）：</b>$${fmt(t85)}（緩衝空間 $${fmt(p.value - t85)}）</div>
+           <div>• <b>USD 入場 / 即時參考匯率：</b>${p.usdEntry ? Number(p.usdEntry).toFixed(5) : '未登錄'} / ${currentUsdRate.toFixed(5)}</div>`
+        : `<div>• 本保單目前為<b>零借款狀態（0.00%）</b>，無觸及 70% 或 85% 預警線之風險。USD 入場 / 即時參考匯率：${p.usdEntry ? Number(p.usdEntry).toFixed(5) : '未登錄'} / ${currentUsdRate.toFixed(5)}。</div>`;
+
+      renderPdfChart(p.history || []);
+      resetMarketText();
+      openModal('pdfModal');
+    }
+
+    function renderPdfChart(history) {
+      const box = document.getElementById('pdfChartBox');
+      if (!history.length) { box.innerHTML = '<div class="text-xs text-slate-400">尚無歷史走勢資料</div>'; return; }
+      const w = 640, h = 180, pad = 35;
+      const maxY = Math.max(90, ...history.map(x => x.ratio + 5));
+      const pts = history.map((d, i) => {
+        const x = history.length === 1 ? w / 2 : pad + (i / (history.length - 1)) * (w - pad * 2);
+        const y = h - pad - (d.ratio / maxY) * (h - pad * 2);
+        return { x, y, ...d };
+      });
+      const y70 = h - pad - (70 / maxY) * (h - pad * 2);
+      const y85 = h - pad - (85 / maxY) * (h - pad * 2);
+      const poly = pts.map(pt => `${pt.x},${pt.y}`).join(' ');
+
+      box.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-44 bg-slate-50 rounded border border-slate-200">
+          <line x1="${pad}" y1="${y85}" x2="${w - pad}" y2="${y85}" stroke="#dc2626" stroke-dasharray="4 3" stroke-width="1" />
+          <text x="${w - pad + 4}" y="${y85 + 3}" font-size="9" fill="#dc2626">85%</text>
+          <line x1="${pad}" y1="${y70}" x2="${w - pad}" y2="${y70}" stroke="#d97706" stroke-dasharray="4 3" stroke-width="1" />
+          <text x="${w - pad + 4}" y="${y70 + 3}" font-size="9" fill="#d97706">70%</text>
+          <polyline fill="none" stroke="#1d4ed8" stroke-width="2.5" points="${poly}" />
+          ${pts.map(pt => `
+            <circle cx="${pt.x}" cy="${pt.y}" r="4" fill="#1d4ed8" />
+            <text x="${pt.x}" y="${pt.y - 8}" text-anchor="middle" font-size="10" font-weight="bold" fill="#1e3a8a">${pt.ratio}%</text>
+            <text x="${pt.x}" y="${h - 10}" text-anchor="middle" font-size="9" fill="#475569">${pt.date}</text>
+          `).join('')}
+        </svg>
+      `;
+    }
+
+    function resetMarketText() {
+      if (!activePdfPolicy) return;
+      const p = activePdfPolicy;
+      const r = calcRatio(p);
+      document.getElementById('pdfMarketText').value =
+        `【2026 年 12 月總經與市場動態觀察】近期市場關注利率政策路徑與美元匯率走勢（目前參考匯率 ${currentUsdRate.toFixed(5)}），外幣計價資產在匯兌與股債波動交錯下表現分化。本保單目前借款維持率為 ${r.toFixed(2)}%，累計收益分配已達 $${fmt(p.dividend)} 元。建議定期檢視淨值修復狀況，若維持率接近 70% 通知線，可優先評估從已落袋配息中撥款清償累積利息以強化帳戶緩衝空間。`;
+    }
+
+    function saveApiKey() {
+      const k = document.getElementById('apiKeyInput').value.trim();
+      localStorage.setItem(API_KEY_STORAGE, k);
+      closeModal('apiModal');
+      alert('Gemini API Key 已儲存於本機瀏覽器！');
+    }
+
+    function saveFirebaseConfig() {
+      localStorage.setItem(FB_KEY_STORAGE, document.getElementById('firebaseInput').value.trim());
+      closeModal('firebaseModal');
+      alert('Firebase 設定已儲存（預留接口）。');
+    }
+
+    async function runOcr() {
+      const key = localStorage.getItem(API_KEY_STORAGE);
+      const file = document.getElementById('ocrFileInput').files[0];
+      const status = document.getElementById('ocrStatus');
+      status.classList.remove('hidden');
+      if (!key) { status.textContent = '尚未設定 Gemini API Key，請先點擊右上角「API 金鑰設定」或改用手動填寫。'; return; }
+      if (!file) { status.textContent = '請先選擇一張凱基保單截圖。'; return; }
+      status.textContent = '正在呼叫 Gemini 視覺辨識中...';
+      try {
+        const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(file); });
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: '請從這張凱基人壽保單截圖擷取並只回傳純 JSON：{"name":"","policyNo":"","startDate":"","investDate":"","infoDate":"","invested":0,"loanPrincipal":0,"loanInterest":0,"dividend":0,"value":0,"usdEntry":0}（忽略台幣1.0匯率）' }, { inlineData: { mimeType: file.type, data: b64 } }] }] })
+        });
+        const data = await resp.json();
+        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const match = txt.match(/\{[\s\S]*\}/);
+        if (!match) throw new Error('未解析到 JSON');
+        const parsed = JSON.parse(match[0]);
+        closeModal('ocrModal');
+        openEditModal(parsed.policyNo || null);
+        if (parsed.name) document.getElementById('fName').value = parsed.name;
+        if (parsed.policyNo) document.getElementById('fPolicy').value = parsed.policyNo;
+        if (parsed.startDate) document.getElementById('fStartDate').value = parsed.startDate;
+        if (parsed.investDate) document.getElementById('fInvestDate').value = parsed.investDate;
+        if (parsed.infoDate) document.getElementById('fInfoDate').value = parsed.infoDate;
+        if (parsed.invested) document.getElementById('fInvested').value = parsed.invested;
+        if (parsed.loanPrincipal !== undefined) document.getElementById('fLoanPrincipal').value = parsed.loanPrincipal;
+        if (parsed.loanInterest !== undefined) document.getElementById('fLoanInterest').value = parsed.loanInterest;
+        if (parsed.dividend) document.getElementById('fDividend').value = parsed.dividend;
+        if (parsed.value) document.getElementById('fValue').value = parsed.value;
+        if (parsed.usdEntry) document.getElementById('fUsdEntry').value = parsed.usdEntry;
+      } catch (e) {
+        status.textContent = '辨識失敗，請確認 API Key 是否正確或改用手動校對。';
+      }
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(policies, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `liora_policies_backup_${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const data = JSON.parse(r.result);
+          if (Array.isArray(data)) { policies = data; savePolicies(); alert('備份檔匯入成功！'); }
+        } catch (err) { alert('JSON 格式錯誤'); }
+      };
+      r.readAsText(file);
+    }
+
+    function renderAll() {
+      document.getElementById('usdRateInput').value = currentUsdRate;
+      document.getElementById('apiKeyInput').value = localStorage.getItem(API_KEY_STORAGE) || '';
+      document.getElementById('firebaseInput').value = localStorage.getItem(FB_KEY_STORAGE) || '';
+      renderOverview();
+      renderKgiTable();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
