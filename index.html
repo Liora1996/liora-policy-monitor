@@ -19,6 +19,7 @@
       }
       .no-print { display: none !important; }
     }
+    details > summary::-webkit-details-marker { display: none; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -247,12 +248,57 @@
 
   <!-- ==================== API 金鑰 Modal ==================== -->
   <div id="apiModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
       <h3 class="text-lg font-bold">設定 Gemini API Key</h3>
-      <p class="text-xs text-slate-400">金鑰僅儲存在您本機瀏覽器的 localStorage 中，不會上傳至任何第三方伺服器。</p>
-      <input id="apiKeyInput" type="password" placeholder="貼上 AIzaSy... 開頭的金鑰" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+
+      <!-- 免費取得金鑰教學（可折疊） -->
+      <details class="group rounded-xl border border-slate-700 bg-slate-950/60">
+        <summary class="cursor-pointer select-none list-none flex items-center justify-between px-3 py-2 text-sm font-semibold text-sky-300 hover:text-sky-200">
+          <span>💡 如何免費取得自己的 Gemini API 金鑰？</span>
+          <span class="text-slate-400 transition-transform group-open:rotate-180">▾</span>
+        </summary>
+        <div class="px-3 pb-3 space-y-2">
+          <ol class="space-y-2">
+            <li class="flex gap-3 rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+              <span class="shrink-0 w-6 h-6 rounded-full bg-sky-600 text-xs font-bold flex items-center justify-center">1</span>
+              <div class="text-xs text-slate-300 leading-relaxed">
+                <div class="font-semibold text-slate-100">🌐 前往 Google AI Studio</div>
+                開啟 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline hover:text-sky-300">https://aistudio.google.com/apikey</a>（新分頁開啟）。
+              </div>
+            </li>
+            <li class="flex gap-3 rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+              <span class="shrink-0 w-6 h-6 rounded-full bg-sky-600 text-xs font-bold flex items-center justify-center">2</span>
+              <div class="text-xs text-slate-300 leading-relaxed">
+                <div class="font-semibold text-slate-100">🔐 使用 Google 帳號登入</div>
+                以個人 Gmail 帳號登入，首次使用請勾選同意服務條款。
+              </div>
+            </li>
+            <li class="flex gap-3 rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+              <span class="shrink-0 w-6 h-6 rounded-full bg-sky-600 text-xs font-bold flex items-center justify-center">3</span>
+              <div class="text-xs text-slate-300 leading-relaxed">
+                <div class="font-semibold text-slate-100">➕ 點擊「Create API key」</div>
+                選擇（或新建）一個 Google Cloud 專案，系統即會產生一組 <code class="text-amber-300">AIzaSy...</code> 開頭的金鑰。
+              </div>
+            </li>
+            <li class="flex gap-3 rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+              <span class="shrink-0 w-6 h-6 rounded-full bg-sky-600 text-xs font-bold flex items-center justify-center">4</span>
+              <div class="text-xs text-slate-300 leading-relaxed">
+                <div class="font-semibold text-slate-100">📋 複製並貼到下方輸入框</div>
+                點擊複製圖示，貼上後可先按「測試連線」確認有效，再按「儲存金鑰」。
+              </div>
+            </li>
+          </ol>
+          <div class="rounded-lg border border-emerald-800/60 bg-emerald-950/40 p-2.5 text-xs text-emerald-200 leading-relaxed">
+            🛡️ <span class="font-semibold">資安與額度說明：</span>本系統採 BYOK 模式，您的 API 金鑰僅儲存於個人瀏覽器的 localStorage 中，不會上傳至伺服器，也不會消耗他人的 AI token 額度。
+          </div>
+        </div>
+      </details>
+
+      <input id="apiKeyInput" type="password" placeholder="貼上 AIzaSy... 開頭的金鑰" oninput="resetApiTestStatus()" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+      <div id="apiTestStatus" class="hidden text-xs rounded-lg px-3 py-2"></div>
       <div class="flex justify-end gap-2">
         <button onclick="closeModal('apiModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sm">取消</button>
+        <button id="apiTestBtn" onclick="testApiKey()" class="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed">測試連線</button>
         <button onclick="saveApiKey()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold">儲存金鑰</button>
       </div>
     </div>
@@ -559,6 +605,57 @@
       localStorage.setItem(API_KEY_STORAGE, k);
       closeModal('apiModal');
       alert('Gemini API Key 已儲存於本機瀏覽器！');
+    }
+
+    function resetApiTestStatus() {
+      const el = document.getElementById('apiTestStatus');
+      el.className = 'hidden text-xs rounded-lg px-3 py-2';
+      el.textContent = '';
+    }
+
+    function showApiTestStatus(kind, msg) {
+      const styles = {
+        ok: 'bg-emerald-950/60 border border-emerald-700 text-emerald-200',
+        err: 'bg-rose-950/60 border border-rose-700 text-rose-200',
+        info: 'bg-slate-800 border border-slate-700 text-slate-300',
+        warn: 'bg-amber-950/60 border border-amber-700 text-amber-200'
+      };
+      const el = document.getElementById('apiTestStatus');
+      el.className = `text-xs rounded-lg px-3 py-2 ${styles[kind]}`;
+      el.textContent = msg;
+    }
+
+    async function testApiKey() {
+      const key = document.getElementById('apiKeyInput').value.trim();
+      const btn = document.getElementById('apiTestBtn');
+      if (!key || !/^[A-Za-z0-9_\-]{20,}$/.test(key)) {
+        showApiTestStatus('err', '❌ 金鑰無效或格式錯誤');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '測試中...';
+      showApiTestStatus('info', '⏳ 正在連線 Gemini（gemini-2.5-flash）...');
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Reply with exactly: OK' }] }],
+            generationConfig: { maxOutputTokens: 5, thinkingConfig: { thinkingBudget: 0 } }
+          })
+        });
+        if (resp.ok) {
+          showApiTestStatus('ok', '✅ 金鑰有效，可正常使用');
+        } else if (resp.status === 429) {
+          showApiTestStatus('warn', '⚠️ 金鑰有效，但目前已達免費額度或請求頻率上限，請稍後再試。');
+        } else {
+          showApiTestStatus('err', '❌ 金鑰無效或格式錯誤');
+        }
+      } catch (e) {
+        showApiTestStatus('warn', '⚠️ 無法連線至 Google 伺服器，請檢查網路後再試。');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '測試連線';
+      }
     }
 
     function saveFirebaseConfig() {
